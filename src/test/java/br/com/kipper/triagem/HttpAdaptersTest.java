@@ -18,7 +18,7 @@ class HttpAdaptersTest {
     AtomicInteger status=new AtomicInteger(201),posts=new AtomicInteger();
     AtomicReference<String> response=new AtomicReference<>(),requestBody=new AtomicReference<>();
     String base;
-    Ticket ticket=new Ticket("test-uuid","test","ticket-test","customer","Fictício","+5511999999999","Fui cobrado duas vezes","2026-11-05T00:00:00Z","","",Status.READY,Category.BILLING,Priority.NORMAL,Team.FINANCE,"Cobrança duplicada",null,null,null);
+    Ticket ticket=new Ticket("test-uuid","test","ticket-test","customer","Fictício","+5511999999999","Fui cobrado duas vezes","2026-11-05T00:00:00Z","","",Status.READY,Category.BILLING,Priority.NORMAL,Team.FINANCE,"Cobrança duplicada",null,null,null,null);
     @BeforeEach void start() throws Exception {
         server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
         server.createContext("/",exchange -> {

@@ -1,145 +1,71 @@
-# Triagem de suporte · Kipper Academy
+# Triagem de chamados de suporte | Kipper Academy
 
-[![Verificação automática](https://github.com/jvcorado/desafio-junior-backend-kipper-academy./actions/workflows/verify.yml/badge.svg)](https://github.com/jvcorado/desafio-junior-backend-kipper-academy./actions/workflows/verify.yml)
+Desenvolvi esta aplicação para o desafio de backend da Kipper Academy. A partir de uma mensagem do cliente, o sistema consulta as políticas de atendimento, identifica a equipe responsável e define a prioridade. O cliente recebe um protocolo para acompanhar o chamado. Quem atende consegue ver no Kanban a mensagem original, o motivo da classificação e o resultado do encaminhamento.
 
-Backend Java para receber eventos de suporte, consultar políticas por ferramenta de IA, validar a triagem e encaminhar ao Kanban interno ou criar GitHub Issues. Painel master com filtros por equipe, gestão de políticas e revisão de conflitos.
+Nesta entrega de 24/11/2026, é possível abrir um novo chamado pelo WhatsApp mesmo com outro em análise, acompanhar os protocolos e gerenciar as categorias pelo painel. O histórico apresenta em português cada etapa, da análise ao encerramento.
 
-Implementação da `spec-triagem-suporte-kipper-v1.docx`, fornecida por JV, consolidada em 05/11/2026. Código desenvolvido com auxílio de IA (Codex). A aula exata a citar e o prazo da plataforma ainda precisam ser confirmados por João.
+O painel de avaliação usa login. Envio as credenciais e o convite do grupo de demonstração em particular. [Abrir o painel online](https://kipper.jayv.cloud/)
 
-**Tecnologias:** Java 21, Spring Boot 3.5.7, Maven Wrapper, JDBC, Flyway, PostgreSQL e interface HTML/CSS/JavaScript sem etapa de build adicional.
+## Resumo técnico
 
-![Kanban com cinco chamados fictícios classificados pela IA real](docs/kanban-ia-real.jpg)
+Implementei a API em **Java 21 com Spring Boot** e usei **Spring JDBC, PostgreSQL e Flyway** para persistir os chamados e versionar o esquema do banco. O painel usa HTML, CSS e JavaScript servidos pela própria aplicação. Para a execução local, incluí um banco H2 em arquivo e um simulador de IA que permite testar o fluxo sem credenciais externas.
 
-## Estado da entrega
+Separei o recebimento da triagem. Primeiro, a API valida o identificador, os dados do cliente e a mensagem, salva o chamado e devolve o protocolo. Uma mensagem vazia recebe HTTP `400` com a orientação “Escreva uma mensagem descrevendo o problema.” No painel, a análise começa ao clicar em **Iniciar triagem**. No WhatsApp, o bot inicia essa etapa depois de receber a descrição.
 
-**[Abrir painel online · kipper.jayv.cloud](https://kipper.jayv.cloud)** — HTTPS com login de avaliação, sem túnel SSH. Usuário e senha são fornecidos separadamente, fora do repositório. [Instruções de acesso](docs/acesso-https.md).
+| Exemplo de mensagem | Decisão esperada |
+| --- | --- |
+| “Fui cobrado duas vezes pela mesma compra.” | Cobrança, prioridade normal, equipe financeira. |
+| “O produto está indisponível e não consigo usar o produto.” | Problema técnico, prioridade alta, equipe técnica. |
+| “A página está lenta, mas consigo usar o produto.” | Problema técnico, prioridade normal, equipe técnica. |
+| “Não funciona.” | Revisão humana. Falta saber o que falhou e se isso impede o uso. A prioridade fica em aberto. |
 
-- Backend ativo na VPS, com banco/usuário exclusivos e quatro migrações Flyway. O painel está publicado em HTTPS com autenticação obrigatória; o Java e o banco continuam em portas privadas.
-- IA real e Kanban validados: cinco cenários fictícios, quatro encaminhamentos confirmados e um caso em revisão. Cada análise consultou a política por chamada nativa de ferramenta.
-- 27 testes Java aprovados em H2 e PostgreSQL e 12 testes Python aprovados; pipeline automático no GitHub.
-- **WhatsApp → IA real → PostgreSQL → Kanban validado em 06/11/2026:** cobrança/Financeiro/normal, indisponibilidade/Técnico/alta e informação insuficiente/revisão. Coleta de dados faltantes e consulta sem duplicação confirmadas. [Relatório do canal real](docs/whatsapp-verificacao.json).
+A prioridade alta exige um relato de indisponibilidade que impeça o uso do produto. Assuntos fora de cobrança e suporte técnico também ficam para revisão humana. O escopo termina na triagem e no encaminhamento. Pedidos de cobrança ou estorno são registrados para avaliação pela equipe financeira.
 
-O padrão local continua sendo a demonstração simulada, para reproduzir o projeto sem credenciais de IA ou acesso à VPS. Os modos utilizados aparecem no próprio painel. [Evidências e pendências](docs/validacao.md).
+## Como executar e avaliar
 
-## Rodar em dois comandos
-
-Requer **JDK 21**, internet na primeira instalação e shell compatível com o Maven Wrapper. No Windows use `mvnw.cmd`.
+Na raiz do repositório, com **JDK 21** instalado, execute os dois comandos abaixo. Na primeira execução, o Maven Wrapper precisa de internet para baixar as dependências. No Windows, use `.\mvnw.cmd verify` no primeiro comando.
 
 ```sh
 ./mvnw verify
-./mvnw spring-boot:run
+java -jar target/triagem-suporte-1.0.0.jar --triagem.delivery-mode=panel
 ```
 
-Abra [a central local](http://localhost:8080). O padrão é uma demonstração **com IA simulada e encaminhamento simulado**, claramente identificados no painel. Os dados persistem em `data/triagem.mv.db` (H2). Nesse modo local não há conta de usuário: o servidor aceita somente loopback. A implantação da VPS acrescenta login no proxy HTTPS; a mentora pode usar o endereço online e as credenciais fornecidas separadamente.
+Abra a [central local](http://localhost:8080). Esse comando usa a IA simulada e grava os encaminhamentos no Kanban local. O Flyway cria as tabelas e as políticas iniciais na primeira execução. Os dados ficam em `data/triagem.mv.db`.
 
-Crie um chamado fictício e clique **Iniciar triagem**. O recebimento e o processamento são etapas separadas; não há worker nem repetição automática. `FORWARDED` confirma o adaptador utilizado; na demonstração, não representa uma issue real. Somente o botão de encerramento humano leva a `CLOSED`.
+1. Clique em **Novo chamado**, informe um nome fictício e um WhatsApp com código do país e DDD. Cole uma das mensagens da tabela acima. O simulador local reconhece essas frases.
+2. Clique em **Iniciar triagem** e abra **Ver detalhes**. Para a cobrança duplicada, o cartão deve aparecer em **Encaminhados**, com prioridade normal e equipe **Financeiro**. O histórico mostra a regra usada e a confirmação do Kanban.
+3. Repita com “Não funciona.”. O cartão deve aparecer em **Revisão e pendências**. Essa comparação mostra quando a aplicação decide encaminhar e quando deixa a decisão com uma pessoa.
 
-O simulador conhece explicitamente os cenários “cobrado duas vezes”, “cobrança duplicada”, “produto está indisponível”, “não consigo usar o produto” e “consigo usar o produto”. Outros textos vão para revisão. Ele exercita a mesma ferramenta e a mesma validação do adaptador de IA real e **não comprova inferência real**.
-
-## Eventos e demonstração
+Para testar a mesma entrada pela API local, incluí um evento fictício no repositório.
 
 ```sh
-curl -i http://localhost:8080/api/events -H 'Content-Type: application/json' --data-binary @examples/billing.json
-curl -i http://localhost:8080/api/events -H 'Content-Type: application/json' --data-binary @examples/billing.json
-curl -i http://localhost:8080/api/events -H 'Content-Type: application/json' --data-binary @examples/conflict.json
-curl -i http://localhost:8080/api/events -H 'Content-Type: application/json' --data-binary @examples/incomplete.json
+curl -i http://localhost:8080/api/events \
+  -H 'Content-Type: application/json' \
+  --data-binary @examples/billing.json
 ```
 
-Respostas, respectivamente: **201 CREATED**, **200 REPEATED**, **409 CONFLICT** com ID da fila e **201 CREATED**. Inicie a triagem pelo painel ou `POST /api/tickets/{id-interno}/process` com `Content-Type: application/json` e corpo `{}`. Consulte pelo ID retornado ou `GET /api/tickets/lookup?source=whatsapp-test&ticketId=support-demo-001`.
+Em um banco novo, a resposta é `201` e traz o protocolo no campo `ticketId`. Use esse valor em `GET /api/tickets/{protocolo}` para consultar o estado e o histórico. Também é possível consultar pelo identificador enviado no evento, por exemplo `GET /api/tickets/lookup?source=whatsapp-test&ticketId=support-demo-001`. [Rotas da API](docs/api.md)
 
-Nome, WhatsApp E.164, mensagem, origem, IDs e horário são obrigatórios. A chave é `(source,eventId)`. A igualdade usa SHA-256 da representação JSON canônica dos oito campos do contrato; datas equivalentes são normalizadas por `Instant`, mas alterações em texto, espaços, nome, número ou horário são mudanças de payload. O número não é chave. A unicidade transacional protege concorrência; a segunda mensagem divergente é preservada e deduplicada na fila. `ticketId` também é único por origem: reutilizá-lo para evento diferente gera conflito. Uma retransmissão devolve a mesma referência persistida; o estado atualizado está na consulta.
+## Decisões de implementação
 
-O revisor master libera conflito com **novos IDs de evento e de atendimento**, ou descarta com justificativa. A referência original permanece. Não há liberação automática. [Contrato completo da API](docs/api.md).
+- **Papel da IA.** Dei ao modelo uma ferramenta de leitura, `consult_policy`, para consultar o catálogo. Antes de encaminhar, o Java confere a versão da política, a equipe, a prioridade e o trecho da mensagem usado como evidência. Uma proposta inválida segue para revisão. As interfaces `AiModel` e `IssueGateway` permitem trocar o provedor de IA e o destino de encaminhamento separadamente. [Implementação da análise](src/main/java/br/com/kipper/triagem/agent/AgentHarness.java)
+- **Mensagens repetidas.** Usei a origem e o identificador do evento para reconhecer retransmissões. Repetir o comando acima com o mesmo conteúdo devolve `200` e o mesmo protocolo. Se o conteúdo mudar com os mesmos identificadores, a API devolve `409` e guarda a divergência para revisão. [Evento de conflito para reprodução](examples/conflict.json)
+- **Confirmação do destino.** No Kanban interno, gravo uma confirmação única por chamado. Na integração opcional com GitHub Issues, se o envio expirar sem resposta, o resultado fica pendente. A aplicação permite consultar o destino antes de outra tentativa. No painel, **Encaminhado** indica que o destino confirmou o registro. **Concluído** indica que uma pessoa encerrou o atendimento. [Serviço de triagem e encaminhamento](src/main/java/br/com/kipper/triagem/service/TriageService.java)
+- **Histórico das regras.** Em **Políticas de atendimento**, a equipe pode criar, editar, excluir e reativar categorias. Cada opção tem nome, regra e um dos três tipos do exercício. A exclusão retira a opção do menu de novos chamados. Cada análise guarda a versão da política que usou, para que o histórico continue explicando a decisão depois de uma edição. [Catálogo inicial](src/main/resources/db/migration/V2__seed_policies.sql)
 
-## PostgreSQL
+## Atendimento pelo WhatsApp
 
-O schema e o catálogo são criados pelo Flyway. Há quatro migrações: entidades, políticas iniciais, ações humanas e confirmações do Kanban. H2 serve para execução local sem infraestrutura; os testes também são executáveis no PostgreSQL real.
+Integrei o grupo de teste ao backend pelo Hermes. Ao receber “Olá”, o bot oferece **Ver status**, **Novo chamado** e **Encerrar todos os chamados**. Em um novo chamado, ele identifica o telefone do remetente pelo WhatsApp, lista as categorias ativas, pede a descrição e devolve o protocolo. O cliente pode abrir outro chamado enquanto o anterior está em análise. O encerramento em grupo exige confirmação e se aplica aos chamados do próprio remetente. [Integração com o Hermes](docs/hermes.md)
 
-Para um PostgreSQL **local de desenvolvimento** via Docker:
+## Testes e evidências
 
-```sh
-export DATABASE_PASSWORD='troque-por-uma-senha-local'
-docker compose up -d postgres
-export DATABASE_URL='jdbc:postgresql://127.0.0.1:15432/triagem_java'
-export DATABASE_USER='triagem_java'
-./mvnw spring-boot:run
-```
-
-Esse Compose cria uma instância local, não provisiona a VPS. Na Hostinger, usar banco e role próprios com privilégios restritos, sem abrir porta pública. Confira backup e restauração antes de guardar dados importantes. [Preparação da VPS](docs/infraestrutura.md).
-
-Na VPS de JV, o backend está conectado a `triagem_java`: serviço privado em **127.0.0.1:18080**, Flyway V1–V4 e três políticas. Acesso online autenticado em [kipper.jayv.cloud](https://kipper.jayv.cloud); o túnel SSH em [localhost:18080](http://localhost:18080) continua como opção administrativa. IA real `gpt-6.1-sol` e encaminhamento ao Kanban interno foram validados com cinco cenários fictícios. [Evidência da IA real](docs/ia-real-verificacao.json) e [operação](docs/infraestrutura.md).
-
-O Spring lê as variáveis do processo; **não carrega `.env` automaticamente**. `.env.example` documenta os nomes. Nunca versione `.env`, chaves ou senhas. Um arquivo privado pode ser carregado pelo serviço/shell conforme o ambiente. A troca do H2 para PostgreSQL não copia dados existentes.
-
-## IA e GitHub reais
-
-JV escolheu o **Kanban deste painel** para os testes integrados. `DELIVERY_MODE=panel` grava uma confirmação durável em `kanban_handoffs`, única por chamado, e fornece link para seu cartão. Reenvios consultam essa mesma confirmação. Esse encaminhamento é real dentro do painel; não representa uma issue GitHub nem resolução do problema.
-
-Configure `AI_MODE=http`, `AI_URL`, `AI_API_KEY` e `AI_MODEL` para um provedor que suporte o protocolo OpenAI Chat Completions com tool calling. `AI_URL` é a URL completa de `/v1/chat/completions`. O harness limita o ciclo a seis respostas (configurável de 1 a 12), aceita somente `consult_policy` e um argumento `category` enumerado, consulta o banco e devolve o resultado ao modelo. Depois exige proposta JSON, política consultada e versão, equipe coerente, suficiência e evidência literal. Dados do cliente ficam na mensagem de usuário, separados das instruções. Texto do modelo não executa SQL, terminal, edição de catálogo ou ações no GitHub.
-
-Configure `DELIVERY_MODE=github`, `GITHUB_REPOSITORY=owner/repositorio-de-testes` e `GITHUB_TOKEN` (token fine-grained, apenas o repositório necessário, Issues: read/write). O destino de teste deve ser escolhido explicitamente. O título distingue equipe/prioridade; não exige criar labels. Nome, número e ID do cliente não entram na issue, mas a mensagem original e a justificativa entram: **use apenas dados fictícios**. Nenhuma informação real de cliente está autorizada para um repositório público.
-
-HTTP 201 com número e URL válidos confirma criação. Rejeição explícita 4xx (exceto 408) resulta em `DELIVERY_FAILED`; timeout, resposta inválida e 5xx resultam em `DELIVERY_UNKNOWN`. Cada tentativa começa persistida antes do HTTP. Um marcador com UUID interno correlaciona a issue. A reconciliação consulta issues abertas e fechadas, até 20 páginas de 100; ausência não prova falha e **não libera reenvio**. Somente rejeição explícita permite retry pelo mesmo adaptador. Resultado desconhecido permanece pendente até confirmação. Interrupção após início do envio deixa `SENDING`, também reconciliável.
-
-Os adaptadores HTTP têm testes de contrato com servidor local. A chamada real à IA com `consult_policy` e a confirmação do Kanban foram verificadas na VPS. A conversa WhatsApp integrada também passou pelos três cenários registrados em [whatsapp-verificacao.json](docs/whatsapp-verificacao.json); nenhuma issue GitHub foi criada nessa validação.
-
-## Hermes
-
-Perfis dedicados `kipper-triagem` foram criados no Mac e no Hermes da VPS em 06/11/2026, sem clonar outros perfis. Na VPS, plugin nativo e rota restrita foram instalados no grupo de teste aprovado. A coleta de dados faltantes, a persistência dos chamados e as respostas baseadas na confirmação do Kanban foram verificadas no canal real. [Instruções do perfil](integrations/hermes/SOUL.md), [plugin nativo](integrations/hermes/kipper_plugin/__init__.py) e [alternativa MCP](integrations/hermes/mcp_server.py) estão versionados. Leia [integração e limitações](docs/hermes.md).
-
-A rota HTTP genérica do Hermes executa seu próprio ciclo de agente. A integração implantada usa uma ponte privada diferente: `HttpAiModel` → worker fixo `CodexAuxiliaryClient` do Hermes → provedor real, preservando `tool_calls` e mensagens `tool`. O worker não executa ferramentas: o Java executa `consult_policy` e valida a proposta. As credenciais do provedor permanecem no Hermes. [Detalhes e estado do WhatsApp](docs/hermes.md).
-
-## Arquitetura para explicar
-
-```mermaid
-flowchart LR
-    W[WhatsApp] --> H[Hermes: kipper-triagem]
-    H --> R[Recepção Java]
-    E[Evento HTTP] --> R
-    R --> D[(PostgreSQL)]
-    H --> T[TriageService]
-    P[Painel master] --> T
-    T --> A[Harness Java]
-    A <--> M[IA real ou demo]
-    A --> C[consult_policy]
-    C --> D
-    A --> V[Validação da proposta]
-    V --> G[IssueGateway]
-    G --> K[Kanban interno]
-    G --> GH[GitHub opcional]
-```
-
-É um monólito com injeção de dependências e portas/adaptadores. `TriageService` depende de `IssueGateway`, não de HTTP/GitHub. `AgentHarness` depende de `AiModel`, não do provedor. Trocar `DELIVERY_MODE` e `AI_MODE` troca a implementação injetada e conserva a regra. A suíte usa adapters substituídos sem reescrever a triagem. Isso demonstra inversão de dependência; não significa que toda a aplicação seja uma implementação estrita de Clean Architecture: os serviços usam Spring e o repositório JDBC é concreto. [Decisões e estados](docs/decisoes.md).
-
-Políticas removidas são desativadas. Edição incrementa versão e exige `expectedVersion`. Cada análise preserva snapshot das regras e rastro da ferramenta, mesmo após mudanças. O catálogo não pode revogar as invariantes fixas do desafio. Não há transação de banco aberta durante chamadas externas.
-
-## Testes e entrega
+Validei **31 testes Java** e **16 testes Python**. A suíte Java cobre validação de entrada, concorrência, mensagens repetidas, conflitos, regras de prioridade e confirmação do destino. Os testes Python exercitam o menu do WhatsApp, a identificação do remetente e a comunicação com o backend. O GitHub Actions está configurado para executar a suíte Java em H2 e PostgreSQL e depois a suíte Python. [Configuração da verificação automática](.github/workflows/verify.yml)
 
 ```sh
 ./mvnw verify
 python3 -m unittest discover -s integrations/hermes -p 'test_*.py' -v
-# Use exclusivamente um banco vazio e descartável: os testes limpam as tabelas da aplicação.
-TEST_DATABASE_URL=jdbc:postgresql://localhost:5432/kipper_test \
-TEST_DATABASE_USER=test TEST_DATABASE_PASSWORD=test ./mvnw test
 ```
 
-A suíte cobre validação, concorrência, idempotência, fila/liberação, classificação, ferramentas/propostas inválidas, limite de passos, catálogo histórico, confirmação/rejeição/incerteza e encerramento humano. CI repete em H2 e PostgreSQL. [Evidências e pendências de aceite](docs/validacao.md).
+Na avaliação com IA real, cinco cenários pela API produziram quatro encaminhamentos confirmados e uma revisão. Pelo WhatsApp, validei três casos de ponta a ponta com PostgreSQL e Kanban interno. Uma cobrança chegou ao Financeiro, uma indisponibilidade chegou à equipe técnica com prioridade alta e uma descrição insuficiente ficou em revisão. [Resultados da IA](docs/ia-real-verificacao.json) · [Resultados do WhatsApp](docs/whatsapp-verificacao.json)
 
-Roteiro para a demonstração do desafio:
-
-1. Executar os dois comandos do início do README e abrir o painel.
-2. Cadastrar um cliente fictício com a mensagem “Fui cobrado duas vezes pela mesma compra”. O chamado nasce recebido; iniciar a triagem separadamente.
-3. Abrir os detalhes e mostrar Financeiro, prioridade normal, justificativa, versão da política, rastro `consult_policy` e confirmação do adaptador identificado no painel.
-4. Usar os eventos de `examples/` para demonstrar reentrega idêntica e payload conflitante, sem duplicação silenciosa.
-5. Demonstrar “não funciona”: revisão humana, sem prioridade inventada. Mostrar também indisponibilidade impeditiva e falha que permite continuar usando o produto.
-6. Explicar a troca de `AiModel` e `IssueGateway`, a separação entre recebimento/processamento e o encerramento exclusivamente humano.
-
-A execução local demonstra o comportamento com simuladores. [ia-real-verificacao.json](docs/ia-real-verificacao.json) registra cinco cenários com provedor real pela API da VPS; [whatsapp-verificacao.json](docs/whatsapp-verificacao.json) registra três cenários adicionais pelo WhatsApp, com uma análise válida por chamado, duas confirmações do Kanban e uma revisão.
-
-![Chamado recebido no WhatsApp e salvo no Kanban](docs/whatsapp-kanban-confirmado.jpg)
-
-Para demonstrar o canal já conectado, use apenas o grupo de teste autorizado e dados fictícios. Envie uma cobrança sem nome/número, complete os campos solicitados e confira o cartão no painel autenticado. Depois consulte o mesmo chamado e mostre que a contagem não aumentou. Não há pareamento ou credenciais necessários para executar a demonstração local acima.
-
-Para gerar o executável: `./mvnw package`, depois `java -jar target/triagem-suporte-1.0.0.jar`. Há Dockerfile opcional, ainda dependente de validação no ambiente de deploy; como a aplicação exige loopback, sua implantação em container precisa compartilhar uma rede privada apropriada/host Linux e não deve simplesmente publicar o painel na internet.
-
-Entrega na plataforma: repositório, vídeo/demonstração, decisões, limitações e confirmação de acesso da mentora. Prazo e título da aula precisam ser verificados na liberação. O backend faz triagem e encaminhamento; não executa atendimento financeiro, estorno ou resolução técnica.
+Usei o Codex como apoio ao desenvolvimento e à revisão. As decisões de triagem podem ser conferidas nas políticas, nos testes e no histórico de cada chamado.

@@ -48,6 +48,17 @@ class PrivateBridgeBoundaryTest(unittest.TestCase):
                 self.assertEqual(404,self.request(path,data={})[0])
             backend.assert_not_called()
 
+    def test_support_menu_returns_only_active_subjects_and_categories(self):
+        self.ingress()
+        policies = [
+            dict(active=True, category='BILLING', subject='Cobrança', rule='Privado'),
+            dict(active=False, category='OTHER', subject='Desativada', rule='Privado'),
+        ]
+        with patch.object(bridge, 'backend', return_value=(200, json.dumps(policies).encode())):
+            self.assertEqual((200, [dict(category='BILLING', subject='Cobrança')]),
+                             self.request('/api/support-options'))
+            self.assertEqual(404, self.request('/api/support-options', data={})[0])
+
     def test_ingress_rejects_non_whatsapp_source(self):
         self.ingress()
         with patch.object(bridge,'backend') as backend:

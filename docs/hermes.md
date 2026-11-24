@@ -1,5 +1,18 @@
 # Integração Hermes
 
+## Atendimento guiado no grupo Kipper
+
+O menu do grupo abre com “oi”, “olá” ou “menu”. A pessoa pode consultar seus protocolos, abrir um novo chamado mesmo com outro em análise ou encerrar seus chamados abertos. A opção de encerramento pede confirmação sobre os protocolos existentes naquele momento e registra a solicitação no histórico. Os testes arquivados ficam fora da consulta e do encerramento.
+
+O fluxo usa o hook Hermes `post_gateway_admission` do perfil roteado para receber a mensagem original. No grupo **Kipper · Triagem de teste**, a opção **Novo chamado** abre um menu numerado com os assuntos ativos do catálogo. Após a escolha por número ou título, o bot pede a descrição. O telefone vem do participante identificado pelo WhatsApp. Quando o transporte entrega um LID, a integração precisa do telefone alternativo ou do mapeamento da sessão. O nome exibido pelo WhatsApp identifica o cartão e, quando ausente, o próprio telefone identifica o contato.
+
+O Java guarda a opção separadamente da descrição, consulta a política e calcula a prioridade. Descrições insuficientes ou incompatíveis com a escolha seguem para revisão humana. O retorno traz o protocolo. A pessoa pode enviar `consultar <protocolo>` no grupo. A conversa é isolada por remetente e uma repetição da mesma mensagem preserva o chamado. Em qualquer etapa, `menu` volta às três opções.
+
+Em 23/11/2026, o JAR com V5, a ponte com `GET /api/support-options`, o manifesto, o plugin e o SOUL foram ativados na VPS. O teste pelo WhatsApp Web confirmou o menu, a seleção de Cobrança e a captura do telefone pelo transporte. A descrição fictícia de mensalidade duplicada gerou um chamado encaminhado ao Financeiro com prioridade normal. O protocolo retornado pelo bot coincidiu com o do cartão. [Cartão da validação](whatsapp-guiado-kanban.jpg).
+
+## Validação inicial de 06/11/2026
+
+
 Perfil dedicado: `kipper-triagem`. Criado em 06/11/2026 no Mac e na VPS, sem clonar config, credenciais, canais, memórias ou skills de outros perfis. A criação do perfil não comprova modelo autenticado, gateway ativo, ponte instalada nem entrada WhatsApp testada.
 
 ## Estado de ativação em 06/11/2026

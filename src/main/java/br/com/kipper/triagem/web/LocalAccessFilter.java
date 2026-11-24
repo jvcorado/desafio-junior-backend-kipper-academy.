@@ -27,6 +27,10 @@ public class LocalAccessFilter extends OncePerRequestFilter {
         if(request.getRequestURI().startsWith("/api/")) {
             String host=request.getServerName();
             if(!Set.of("localhost","127.0.0.1","0:0:0:0:0:0:0:1","::1").contains(host)) { reject(response,403,"Host não permitido"); return; }
+            // The public panel proxy always sets Origin. Only the private bridge calls these routes.
+            if(request.getRequestURI().startsWith("/api/whatsapp/") && request.getHeader("Origin")!=null) {
+                reject(response,403,"Operação exclusiva do canal WhatsApp"); return;
+            }
             boolean mutation=!Set.of("GET","HEAD","OPTIONS").contains(request.getMethod());
             if(mutation) {
                 String origin=request.getHeader("Origin"), expected=request.getScheme()+"://"+request.getHeader("Host");

@@ -28,10 +28,10 @@ public class ApiController {
         return ResponseEntity.status(status).body(result);
     }
     @PostMapping("/manual-events") public ResponseEntity<Receipt> manual(@Valid @RequestBody Event event) {
-        if(!"panel-test".equals(event.source())) throw new br.com.kipper.triagem.domain.DomainException(400,"A entrada master exige origem panel-test");
+        if(!Set.of("panel-manual","panel-test").contains(event.source())) throw new br.com.kipper.triagem.domain.DomainException(400,"Origem inválida para cadastro pelo painel");
         return receive(event);
     }
-    @GetMapping("/tickets") public Object tickets(@RequestParam(required=false) Team team) { return store.tickets(team); }
+    @GetMapping("/tickets") public Object tickets(@RequestParam(required=false) Team team) { return store.tickets(team, "demo".equals(aiMode) || "demo".equals(deliveryMode)); }
     @GetMapping("/tickets/{id}") public Object ticket(@PathVariable String id) { return store.detail(id); }
     @GetMapping("/tickets/lookup") public Object lookup(@RequestParam String source,@RequestParam String ticketId) {
         var ids=store.jdbc().queryForList("SELECT id FROM tickets WHERE source=? AND external_ticket_id=?",String.class,source,ticketId);

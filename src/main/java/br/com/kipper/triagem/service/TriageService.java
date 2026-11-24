@@ -27,6 +27,8 @@ public class TriageService {
             Proposal p=analysis.proposal();
             if(!analysis.valid() || p==null || !Boolean.TRUE.equals(p.sufficientInformation()) || p.team()==Team.REVIEW) {
                 store.review(id,analysis.valid()?p.explanation():analysis.reason());
+                if (analysis.valid() && p!=null)
+                    store.jdbc().update("UPDATE tickets SET category=? WHERE id=?",p.category().name(),id);
                 return false;
             }
             store.jdbc().update("UPDATE tickets SET status='READY',category=?,priority=?,team=?,explanation=?,updated_at=? WHERE id=? AND status='PROCESSING'",
@@ -56,7 +58,8 @@ public class TriageService {
             Status status=switch(outcome) { case CONFIRMED -> Status.FORWARDED; case REJECTED -> Status.DELIVERY_FAILED; case UNKNOWN -> Status.DELIVERY_UNKNOWN; };
             store.jdbc().update("UPDATE delivery_attempts SET outcome=?,detail=?,external_id=?,external_url=? WHERE id=?",
                 outcome.name(),result.detail(),result.externalId(),result.url(),attempt);
-            store.jdbc().update("UPDATE tickets SET status=?,external_id=?,external_url=?,updated_at=? WHERE id=? AND status='SENDING'",
+            // A customer can close the ticket while delivery is in flight. Keep its receipt without reopening it.
+            store.jdbc().update("UPDATE tickets SET status=CASE WHEN status='CLOSED' THEN 'CLOSED' ELSE ? END,external_id=?,external_url=?,updated_at=? WHERE id=? AND status IN ('SENDING','CLOSED')",
                 status.name(),result.externalId(),result.url(),Store.now(),id);
         });
     }

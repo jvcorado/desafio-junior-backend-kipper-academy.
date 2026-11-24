@@ -62,7 +62,7 @@ public class ReceptionService {
                 Event e=store.read((String)c.get("payload"),Event.class);
                 if(e.eventId().equals(resolution.newEventId()) || e.ticketId().equals(resolution.newTicketId()))
                     throw new DomainException(400,"A liberação exige uma identidade própria");
-                Event revised=new Event(e.source(),resolution.newEventId(),resolution.newTicketId(),e.customerId(),e.customerName(),e.whatsapp(),e.message(),e.occurredAt());
+                Event revised=new Event(e.source(),resolution.newEventId(),resolution.newTicketId(),e.customerId(),e.customerName(),e.whatsapp(),e.message(),e.occurredAt(),e.selectedCategory());
                 var result=insert(revised,store.json(revised),hash(store.json(revised)));
                 store.jdbc().update("UPDATE conflicts SET status='RELEASED',released_ticket_id=?,resolution=? WHERE id=?",result.ticketId(),resolution.note(),id);
                 return result;

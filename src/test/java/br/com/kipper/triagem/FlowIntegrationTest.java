@@ -39,6 +39,7 @@ class FlowIntegrationTest {
         if(testUrl!=null && !testUrl.matches("jdbc:postgresql://[^/]+/[A-Za-z0-9_-]+_test(?:\\?.*)?"))
             throw new IllegalStateException("Use exclusivamente banco PostgreSQL descartável com nome terminado em _test");
         for(String table:List.of("conflicts","inbound_events","analyses","delivery_attempts","ticket_actions","kanban_handoffs","tickets")) store.jdbc().update("DELETE FROM "+table);
+        store.jdbc().update("DELETE FROM policies WHERE category LIKE 'CAT!_%' ESCAPE '!'");
         store.jdbc().update("UPDATE policies SET active=TRUE,version=1");
         DemoAiModel demo=new DemoAiModel(json,store);
         when(model.name()).thenReturn("demo");
@@ -47,6 +48,96 @@ class FlowIntegrationTest {
         when(gateway.create(any())).thenAnswer(call -> new IssueGateway.Result(IssueGateway.Outcome.CONFIRMED,"123","https://github.com/test/repo/issues/123","Confirmado em teste"));
         when(gateway.find(any())).thenReturn(IssueGateway.Result.unknown("Ainda inconclusivo"));
     }
+    @Test void customCategoryCanBeManagedAndRoutesUsingItsOwnPolicy() throws Exception {
+        String body = store.json(new PolicyInput(null,"Fatura contestada","Revisar cobrança duplicada",Team.FINANCE,null));
+        var response = mvc.perform(post("/api/policies").contentType("application/json").content(body))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        Policy custom = json.readValue(response,Policy.class);
+        assertThat(custom.category().name()).startsWith("CAT_");
+        assertThat(store.policies()).hasSize(4);
+        mvc.perform(post("/api/policies").contentType("application/json").content(body)).andExpect(status().isConflict());
+        var original=event("Fui cobrado duas vezes");
+        var chosen=new Event(original.source(),original.eventId(),original.ticketId(),original.customerId(),original.customerName(),
+            original.whatsapp(),original.message(),original.occurredAt(),custom.category());
+        Ticket ticket=triage.process(reception.receive(chosen).ticketId());
+        assertThat(ticket.status()).isEqualTo(Status.FORWARDED);
+        assertThat(ticket.category()).isEqualTo(Category.BILLING);
+        assertThat(ticket.team()).isEqualTo(Team.FINANCE);
+        assertThat(ticket.priority()).isEqualTo(Priority.NORMAL);
+        assertThat(ticket.selectedCategory()).isEqualTo(custom.category());
+        var edit=new PolicyInput(null,"Acesso bloqueado","Avaliar indisponibilidade",Team.TECHNICAL,1);
+        var edited=policies.save(custom.id(),edit);
+        assertThat(edited.category()).isEqualTo(custom.category());
+        assertThat(edited.version()).isEqualTo(2);
+        assertThatThrownBy(()->policies.remove(custom.id(),1)).isInstanceOf(DomainException.class);
+        policies.remove(custom.id(),2);
+        assertThatThrownBy(()->store.policy(custom.category())).isInstanceOf(DomainException.class);
+        assertThat(store.policy(Category.BILLING).subject()).isEqualTo("Cobrança");
+        assertThat(store.jdbc().queryForObject("SELECT policy_snapshots FROM analyses WHERE ticket_id=?",String.class,ticket.id())).contains("Fatura contestada");
+    }
+    @Test void selectedPolicyAndLiteralDescriptionDriveKanbanTriage() {
+        Event raw=event("O produto está indisponível");
+        for(Category selected:List.of(Category.TECHNICAL,Category.BILLING)) {
+            Event input=new Event(raw.source(),selected.name(),selected.name(),raw.customerId(),raw.customerName(),
+                raw.whatsapp(),raw.message(),raw.occurredAt(),selected);
+            Receipt receipt=reception.receive(input);
+            Ticket ticket=triage.process(receipt.ticketId());
+            assertThat(ticket.message()).isEqualTo(raw.message());
+            assertThat(ticket.selectedCategory()).isEqualTo(selected);
+            assertThat(ticket.status()).isEqualTo(selected==Category.TECHNICAL ? Status.FORWARDED : Status.REVIEW);
+            assertThat(ticket.priority()).isEqualTo(selected==Category.TECHNICAL ? Priority.HIGH : null);
+            assertThat(reception.receive(input).outcome()).isEqualTo("REPEATED");
+        }
+        assertThat(store.json(raw)).doesNotContain("selectedCategory");
+    }
+
+    @Test void operationalBoardShowsNewWhatsAppAndManualTicketsAndExcludesFixtures() throws Exception {
+        Event raw=event("Preciso revisar minha fatura de teste de software");
+        for(String source:List.of("whatsapp-kipper","panel-manual","ai-acceptance","panel-test","whatsapp-test")) {
+            var input=new Event(source,raw.eventId(),raw.ticketId(),raw.customerId(),raw.customerName(),
+                raw.whatsapp(),raw.message(),raw.occurredAt());
+            if(source.startsWith("panel-")) {
+                mvc.perform(post("/api/manual-events").contentType("application/json").content(store.json(input)))
+                   .andExpect(status().isCreated());
+            } else {
+                reception.receive(input);
+            }
+        }
+        assertThat(store.tickets(null,false)).extracting(Ticket::source)
+            .containsExactlyInAnyOrder("whatsapp-kipper","panel-manual");
+        store.jdbc().update("UPDATE tickets SET archived_from_board=TRUE WHERE source='whatsapp-kipper'");
+        store.jdbc().update("UPDATE tickets SET team='FINANCE' WHERE source='panel-manual'");
+        assertThat(store.tickets(Team.FINANCE,false)).extracting(Ticket::source).containsExactly("panel-manual");
+        store.jdbc().update("UPDATE tickets SET delivery_adapter='demo' WHERE source='panel-manual'");
+        assertThat(store.tickets(null,false)).isEmpty();
+    }
+
+    @Test void whatsappMenuScopesStatusAndClosesOnlyConfirmedTicketsOnce() throws Exception {
+        String owner="wa-"+"a".repeat(64), other="wa-"+"b".repeat(64);
+        var ids=new ArrayList<String>();
+        for(String key:List.of(owner,owner,owner,other,owner)) {
+            Event raw=event("Descrição");
+            var input=new Event("whatsapp-kipper",raw.eventId(),raw.ticketId(),key,raw.customerName(),raw.whatsapp(),raw.message(),raw.occurredAt());
+            ids.add(reception.receive(input).ticketId());
+        }
+        store.jdbc().update("UPDATE tickets SET archived_from_board=TRUE WHERE id=?",ids.get(4));
+        store.jdbc().update("UPDATE tickets SET status='REVIEW' WHERE id=?",ids.get(1));
+        var scope=Map.of("customer",owner,"legacyCustomer",owner);
+        mvc.perform(post("/api/whatsapp/tickets/status").contentType("application/json").content(store.json(scope)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(3));
+        var body=store.json(Map.of("owner",scope,"tickets",List.of(ids.get(0),ids.get(1),ids.get(3),ids.get(4))));
+        mvc.perform(post("/api/whatsapp/tickets/close").header("Origin","http://localhost").contentType("application/json").content(body))
+            .andExpect(status().isForbidden());
+        for(int expected:List.of(2,0)) {
+            mvc.perform(post("/api/whatsapp/tickets/close").contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.closed").value(expected));
+        }
+        assertThat(store.ticket(ids.get(0)).status()).isEqualTo(Status.CLOSED);
+        assertThat(store.ticket(ids.get(1)).status()).isEqualTo(Status.CLOSED);
+        for(String untouched:ids.subList(2,5)) assertThat(store.ticket(untouched).status()).isEqualTo(Status.RECEIVED);
+        assertThat(store.jdbc().queryForObject("SELECT COUNT(*) FROM ticket_actions",Integer.class)).isEqualTo(2);
+    }
+
     Event event(String message) {
         String id=UUID.randomUUID().toString();
         return new Event("test","event-"+id,"ticket-"+id,"customer-test","Maria Fictícia","+5511999999999",message,Instant.parse("2026-11-05T15:00:00Z"));
@@ -64,7 +155,7 @@ class FlowIntegrationTest {
             var invalid=original.deepCopy(); ((com.fasterxml.jackson.databind.node.ObjectNode)invalid).put(field," ");
             mvc.perform(post("/api/events").contentType("application/json").content(invalid.toString())).andExpect(status().isBadRequest());
         }
-        assertThat(store.tickets(null)).isEmpty();
+        assertThat(store.tickets(null, true)).isEmpty();
     }
     @Test void rejectsWrongPhoneUnknownFieldsAndMissingTimestamp() throws Exception {
         var e=(com.fasterxml.jackson.databind.node.ObjectNode)json.valueToTree(event("Teste"));
@@ -86,7 +177,7 @@ class FlowIntegrationTest {
             for(var f:results) ids.add(f.get(20,TimeUnit.SECONDS).ticketId());
             assertThat(ids).hasSize(1);
         }
-        assertThat(store.tickets(null)).hasSize(1);
+        assertThat(store.tickets(null, true)).hasSize(1);
         assertThat(reception.conflicts()).isEmpty();
         assertThat(store.jdbc().queryForObject("SELECT COUNT(*) FROM inbound_events",Integer.class)).isEqualTo(1);
     }
@@ -108,7 +199,7 @@ class FlowIntegrationTest {
         var e=event("Primeira");reception.receive(e);
         var second=new Event(e.source(),"new-event",e.ticketId(),e.customerId(),e.customerName(),e.whatsapp(),"Segunda",e.occurredAt());
         assertThat(reception.receive(second).outcome()).isEqualTo("CONFLICT");
-        assertThat(store.tickets(null)).hasSize(1);assertThat(reception.conflicts()).hasSize(1);
+        assertThat(store.tickets(null, true)).hasSize(1);assertThat(reception.conflicts()).hasSize(1);
     }
     @Test void conflictReleaseRequiresFreshIdsAndCanRunOnlyOnce() {
         var e=event("Original");reception.receive(e);
@@ -119,7 +210,7 @@ class FlowIntegrationTest {
         assertThat(store.ticket(released.ticketId()).message()).isEqualTo("Outra");
         assertThat(reception.conflicts().getFirst().get("released_ticket_id")).isEqualTo(released.ticketId());
         assertThatThrownBy(()->reception.release(c.conflictId(),new Resolution("Duplicado","another-event","another-ticket"))).isInstanceOf(DomainException.class);
-        assertThat(store.tickets(null)).hasSize(2);
+        assertThat(store.tickets(null, true)).hasSize(2);
     }
     @Test void billingIsNormalFinanceAndToolTraceIsPersisted() {
         var t=run("Fui cobrado duas vezes pela mesma compra.");

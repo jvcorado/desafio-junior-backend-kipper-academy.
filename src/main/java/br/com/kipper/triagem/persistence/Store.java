@@ -26,21 +26,24 @@ public class Store {
         catch (Exception e) { throw new IllegalArgumentException("JSON inválido"); }
     }
     private static <T extends Enum<T>> T optional(Class<T> type, String value) { return value == null ? null : Enum.valueOf(type, value); }
+    private static Category category(String value) { return value == null ? null : new Category(value); }
     private final RowMapper<Ticket> ticketMapper = (r, n) -> new Ticket(r.getString("id"), r.getString("source"),
         r.getString("external_ticket_id"), r.getString("customer_id"), r.getString("customer_name"),
         r.getString("whatsapp"), r.getString("message"), r.getString("occurred_at"), r.getString("created_at"),
-        r.getString("updated_at"), Status.valueOf(r.getString("status")), optional(Category.class,r.getString("category")),
+        r.getString("updated_at"), Status.valueOf(r.getString("status")), category(r.getString("category")),
         optional(Priority.class,r.getString("priority")), optional(Team.class,r.getString("team")), r.getString("explanation"),
-        r.getString("external_id"), r.getString("external_url"), r.getString("delivery_adapter"));
-    private final RowMapper<Policy> policyMapper = (r, n) -> new Policy(r.getString("id"), Category.valueOf(r.getString("category")),
+        r.getString("external_id"), r.getString("external_url"), r.getString("delivery_adapter"), category(r.getString("selected_category")));
+    private final RowMapper<Policy> policyMapper = (r, n) -> new Policy(r.getString("id"), new Category(r.getString("category")),
         r.getString("subject"), r.getString("rule_text"), Team.valueOf(r.getString("team")), r.getInt("version"),r.getBoolean("active"));
     public Ticket ticket(String id) {
         return jdbc.query("SELECT * FROM tickets WHERE id=?", ticketMapper,id).stream().findFirst()
             .orElseThrow(() -> new DomainException(404,"Chamado não encontrado"));
     }
-    public List<Ticket> tickets(Team team) {
-        return team == null ? jdbc.query("SELECT * FROM tickets ORDER BY created_at DESC",ticketMapper)
-            : jdbc.query("SELECT * FROM tickets WHERE team=? ORDER BY created_at DESC",ticketMapper,team.name());
+    public List<Ticket> tickets(Team team, boolean demo) {
+        String query = demo ? "SELECT * FROM tickets WHERE archived_from_board=FALSE" : "SELECT * FROM operational_board_tickets WHERE 1=1";
+        String order = " ORDER BY created_at DESC";
+        return team == null ? jdbc.query(query + order, ticketMapper)
+            : jdbc.query(query + " AND team=?" + order, ticketMapper, team.name());
     }
     public List<Policy> policies() { return jdbc.query("SELECT * FROM policies ORDER BY category",policyMapper); }
     public Policy policy(Category category) {
@@ -54,8 +57,8 @@ public class Store {
     }
     public void insertTicket(String id, Event e) {
         var time = now();
-        jdbc.update("INSERT INTO tickets(id,source,external_ticket_id,customer_id,customer_name,whatsapp,message,occurred_at,created_at,updated_at,status) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            id,e.source(),e.ticketId(),e.customerId(),e.customerName(),e.whatsapp(),e.message(),e.occurredAt().toString(),time,time,Status.RECEIVED.name());
+        jdbc.update("INSERT INTO tickets(id,source,external_ticket_id,customer_id,customer_name,whatsapp,message,occurred_at,created_at,updated_at,status,selected_category) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            id,e.source(),e.ticketId(),e.customerId(),e.customerName(),e.whatsapp(),e.message(),e.occurredAt().toString(),time,time,Status.RECEIVED.name(),e.selectedCategory()==null ? null : e.selectedCategory().name());
     }
     public boolean claim(String id, Status before, Status after) {
         return jdbc.update("UPDATE tickets SET status=?,updated_at=? WHERE id=? AND status=?",after.name(),now(),id,before.name())==1;

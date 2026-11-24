@@ -75,6 +75,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200, response)
                 finally:
                     LIMIT.release()
+            if method == "POST" and self.path in ("/api/whatsapp/tickets/status", "/api/whatsapp/tickets/close"):
+                return self.send_json(*backend(method, self.path, data))
+            if method == "GET" and self.path == "/api/support-options":
+                status, body = backend("GET", "/api/policies")
+                if status != 200:
+                    return self.send_json(502, {"error": "Catálogo indisponível"})
+                return self.send_json(200, [
+                    {"category": policy["category"], "subject": policy["subject"]}
+                    for policy in json.loads(body) if policy["active"]
+                ])
             if method == "POST" and self.path == "/api/events":
                 event = json.loads(data)
                 if event.get("source") != "whatsapp-kipper":
